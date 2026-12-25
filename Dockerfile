@@ -86,7 +86,11 @@ RUN ln -s stackweaver-launcher /usr/local/bin/ansible-runner
 
 # Create non-root user with UID 1001 to match the OpenTofu runner (shared volume). The UID, not
 # the name, is what matters there - it stayed 1001 across the iac -> stackweaver rename.
-RUN useradd -m -u 1001 stackweaver
+# Ansible puts the temporary files of a task that runs on the job itself under ~/.ansible/tmp and
+# resolves that "~" from the password database, not from HOME. The home is on the read-only root
+# of a job, so ~/.ansible points at /tmp, the writable mount every driver gives a job. Nothing else
+# under the home becomes writable.
+RUN useradd -m -u 1001 stackweaver && ln -s /tmp /home/stackweaver/.ansible
 # A launcher's node-local, read-only cache copy (RUNNER_CACHE_DIR): owned by the image's user, so a
 # named volume mounted here starts out writable by an in-process launcher too.
 RUN mkdir -p /var/cache/stackweaver-launcher && chown stackweaver:stackweaver /var/cache/stackweaver-launcher
@@ -104,9 +108,9 @@ ENV WORKSPACES_DIR=/home/stackweaver/workspaces
 # dir under the read-only root filesystem. The runner overrides this per
 # job/sync onto the workspaces volume; the Galaxy cache lives on that volume too.
 ENV ANSIBLE_HOME=/tmp/.ansible
-# Module "remote" temp dir. For local-connection tasks the target is this
-# read-only container, so it must live under writable /tmp (per-task namespaced).
-ENV ANSIBLE_REMOTE_TMP=/tmp/.ansible/tmp
+# No remote_tmp is set: the temporary directory on managed hosts is Ansible's default or what the
+# job's ansible.cfg says. A task that runs on the job itself keeps its temporary files under /tmp,
+# through the link at ~/.ansible (see useradd above).
 
 # Start an in-process launcher for Ansible
 CMD ["/usr/local/bin/stackweaver-launcher"]
