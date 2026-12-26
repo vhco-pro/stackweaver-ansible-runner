@@ -58,16 +58,24 @@ RUN uv export --frozen --group all --no-dev --no-emit-project --no-hashes \
     uv pip install --python /opt/ansible-deps/.venv/bin/python -r "$req" --override /tmp/lock-overrides.txt && \
     uv pip check --python /opt/ansible-deps/.venv/bin/python
 
+# Correct how the bundled ansible.netcommon applies host key checking. The script says what it changes
+# and why, dates the change in the files, and fails the build when upstream's code around it changed.
+COPY runner-images/ansible/patch_netcommon.py /tmp/patch_netcommon.py
+RUN collection="$(find "$PWD/.venv" -type d -path '*/ansible_collections/ansible/netcommon')" && \
+    .venv/bin/python -B /tmp/patch_netcommon.py "$collection"
+
 # ── Runtime stage ────────────────────────────────────────────────────
 FROM python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
 
 # System packages required by Ansible modules / connections (upgrade first to pull security patches);
 # iptables and nftables are for the launcher's one-shot jobs-network firewall writer (#933, D5)
 # krb5-user (kinit, klist) and the Kerberos libraries are for Windows hosts, over WinRM and PSRP
+# rsync is what ansible.posix.synchronize runs, unzip what unarchive runs in a task on the job itself
 # Remove pip/ensurepip from stdlib - uv handles package management, pip is a vulnerability surface
 RUN apt-get update && apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         openssh-client git sshpass ca-certificates iptables nftables \
         libkrb5-3 libgssapi-krb5-2 krb5-user \
+        rsync unzip \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/python3.14/ensurepip /usr/local/lib/python3.14/site-packages/pip* \
     && ln -sf /usr/local/bin/python3 /usr/bin/python3
