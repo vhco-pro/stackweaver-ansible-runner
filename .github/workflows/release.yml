@@ -49,6 +49,7 @@ jobs:
           chmod 600 .netrc
 
       - name: Build and push by digest
+        id: build
         uses: michielvha/docker-release-action@c499e52a1a05e5bdd8cf03ba19a423d4c7ec25e3 # v2
         with:
           matrix-mode: build
@@ -60,6 +61,16 @@ jobs:
           platforms: ${{ matrix.platform }}
           context: .
           secret-files: netrc=.netrc
+
+      # The image has a digest and no tag yet: the merge job tags it only after this passed on every
+      # platform. The file is the monorepo's, copied by its sync. It runs as a job does, with the
+      # image's user, a read-only root and a writable /tmp.
+      - name: Check that the Windows connection libraries load
+        env:
+          IMAGE: ghcr.io/vhco-pro/stackweaver-ansible-runner@${{ steps.build.outputs.image-digest }}
+        run: >
+          docker run --rm -i --read-only --tmpfs /tmp --network none --entrypoint python "$IMAGE" -
+          < runner-images/ansible/tests/smoke_windows_transports.py
 
   merge:
     needs: build
