@@ -485,6 +485,15 @@ wheels = [
 ]
 
 [[package]]
+name = "decorator"
+version = "5.3.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/4e/a2/dc08c667e7e51cb035ffab38ae98d7d0f249092591130db4f67dc26b0021/decorator-5.3.2.tar.gz", hash = "sha256:d9883f1b8259e3bfc42565d0bc6fdc760012008552aa449f75efd2d48319b82b", size = 62733, upload-time = "2026-11-21T05:12:51.05Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c0/bb/03ad4489fe19a410fe0065bbfb5424d28455eac9115e9cee7a56b6b1ec37/decorator-5.3.2-py3-none-any.whl", hash = "sha256:d3fb2a434ac31e231d14175ecbda823d83f26b7e45270cd7cd4d0350264b79e2", size = 11830, upload-time = "2026-11-21T05:12:50.003Z" },
+]
+
+[[package]]
 name = "distro"
 version = "1.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -514,6 +523,15 @@ sdist = { url = "https://files.pythonhosted.org/packages/ea/80/6a696a07d3d3b0a92
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e9/eb/c6c2478d8a8d633460be40e2a8a6f8f429171997a35a96f81d3b680dec83/google_auth-2.49.1-py3-none-any.whl", hash = "sha256:195ebe3dca18eddd1b3db5edc5189b76c13e96f29e73043b923ebcf3f1a860f7", size = 240737, upload-time = "2026-03-12T19:30:53.159Z" },
 ]
+
+[[package]]
+name = "gssapi"
+version = "1.12.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "decorator" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6b/fb/9492eb37b5786369b7e96fff2cf4040713acb33b96124813e058cbbd4356/gssapi-1.12.0.tar.gz", hash = "sha256:0b48f17296f869db89221c3bde463fdff35152a4cb99ae4aaa42b0b64333fc6c", size = 95321, upload-time = "2026-08-26T03:00:50.067Z" }
 
 [[package]]
 name = "humanfriendly"
@@ -606,6 +624,12 @@ sdist = { url = "https://files.pythonhosted.org/packages/58/ce/0e9597a4b2348dade
 wheels = [
     { url = "https://files.pythonhosted.org/packages/37/9c/d3ce35e8fa60617ae0b6845f274b695ecd053d2ebedc2021aae636891935/knack-0.14.0-py3-none-any.whl", hash = "sha256:0a54976bbc595a8fd90c412b661200bd4fc53b929e92dd610deaea494226526f", size = 61429, upload-time = "2026-05-14T05:22:49.66Z" },
 ]
+
+[[package]]
+name = "krb5"
+version = "0.10.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/84/c9/91bc5f7bee581dbe134d9a0335ebf2eeece855eed058331905a589b5f630/krb5-0.10.0.tar.gz", hash = "sha256:8f4711a0ab11ee43fda567371ef6d9487afdbd4f156ca093e8fb306f4cc685ae", size = 237000, upload-time = "2026-08-24T03:16:41.538Z" }
 
 [[package]]
 name = "markupsafe"
@@ -847,6 +871,12 @@ crypto = [
 ]
 
 [[package]]
+name = "pykerberos"
+version = "1.2.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/07/e9/ae44ea7d7605df9e5ca1ed745a2c5672dc838a8398101051dd5f255b130d/pykerberos-1.2.4.tar.gz", hash = "sha256:9d701ebd8fc596c99d3155d5ba45813bd5908d26ef83ba0add250edb622abed4", size = 25046, upload-time = "2022-03-09T03:54:08.546Z" }
+
+[[package]]
 name = "pyopenssl"
 version = "26.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -857,6 +887,29 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/3f/e8/7325d258199b159eb2c03fe32107533e2832e70e63f4fb88a6aa00023201/pyopenssl-26.4.0.tar.gz", hash = "sha256:28dfcce0162b9211413e26dfbfdf1d24317fbeba18fc93c12400a1856b2a0bc7", size = 182046, upload-time = "2026-08-01T19:50:50.512Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/51/ad/2cf6d3fa2fae5c79e1ed9960c0d42badd0f94d81dd12b50604cdc839e648/pyopenssl-26.4.0-py3-none-any.whl", hash = "sha256:f0eb0cb2d581d3ad2b9c489468485e7f2ab6727d08401bcf9d824c3caddf3c1c", size = 56026, upload-time = "2026-08-01T19:50:48.94Z" },
+]
+
+[[package]]
+name = "pypsrp"
+version = "0.10.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "pyspnego" },
+    { name = "requests" },
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/50/96/db5da58ec3071356a617e2fe87b3227f8f5bbbb89c412671cb7b023ec338/pypsrp-0.10.0.tar.gz", hash = "sha256:7d86b37d3016f65f043a9de14d53433111ad11fcb422f743a10821725edeac36", size = 450514, upload-time = "2026-12-15T01:05:21.434Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b0/a9/a4c813dbcffd7ee76888d1fc086a7b75cb76a2f7e4e2dbdd162e4547dc26/pypsrp-0.10.0-py3-none-any.whl", hash = "sha256:390a7a08449e18d27d3a1431fbcebab3d8fd9bf56de09dd5fa6a176075733405", size = 102606, upload-time = "2026-12-15T01:05:20.188Z" },
+]
+
+[package.optional-dependencies]
+credssp = [
+    { name = "requests-credssp" },
+]
+kerberos = [
+    { name = "pyspnego", extra = ["kerberos"] },
 ]
 
 [[package]]
@@ -878,6 +931,12 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/4b/58/d7c9cfdf1394a8b4d85ac488888814b28d26c4bd732191bd4169687cbfdd/pyspnego-0.12.4.tar.gz", hash = "sha256:acb314d6ca5c9ce87994b1eebbe2d8b687e0d564f9d650b306afb4c8f9c2ffd5", size = 235376, upload-time = "2026-10-06T03:46:23.105Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/eb/4e/f6c1bb147890f246c3a24ce836be4f6cfc44fd7be08e0a229e3a1c08b560/pyspnego-0.12.4-py3-none-any.whl", hash = "sha256:a29a34de1abe9e9b30d9aa1d363f8e49fc159eb7355b1f2ee86ccb3a2ce3bba9", size = 131003, upload-time = "2026-10-06T03:46:21.509Z" },
+]
+
+[package.optional-dependencies]
+kerberos = [
+    { name = "gssapi" },
+    { name = "krb5" },
 ]
 
 [[package]]
@@ -933,6 +992,14 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/5a/2f/d835c342c4b11e28beaccef74982e7669986c84bf19654c39f53c8b8243c/pywinrm-0.5.0.tar.gz", hash = "sha256:5428eb1e494af7954546cd4ff15c9ef1a30a75e05b25a39fd606cef22201e9f1", size = 40875, upload-time = "2024-07-16T19:32:05.624Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0c/45/4340320145c225387f40ce412de1b209d991c322032e4922cc0a9935fd31/pywinrm-0.5.0-py3-none-any.whl", hash = "sha256:c267046d281de613fc7c8a528cdd261564d9b99bdb7c2926221eff3263b700c8", size = 48182, upload-time = "2024-07-16T19:32:03.001Z" },
+]
+
+[package.optional-dependencies]
+credssp = [
+    { name = "requests-credssp" },
+]
+kerberos = [
+    { name = "pykerberos" },
 ]
 
 [[package]]
@@ -995,6 +1062,20 @@ wheels = [
 [package.optional-dependencies]
 socks = [
     { name = "pysocks" },
+]
+
+[[package]]
+name = "requests-credssp"
+version = "2.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "pyspnego" },
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2f/7d/bc821a46640122ce12fd92cc79c9d5f51f86b80267f348237116850a1b57/requests_credssp-2.1.0.tar.gz", hash = "sha256:61bdd1b3b46556b6fa46b4765f24b5e00e39597abfadc24ec26577a39098da1a", size = 18997, upload-time = "2026-12-03T04:02:26.157Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5b/64/8ede573549456d7999183ebd158d5c2409719ce76aaab0220f88900f283f/requests_credssp-2.1.0-py3-none-any.whl", hash = "sha256:d373e5b57e6dfd9e8669dd3249f3069619fa630270c16070136164decae08de1", size = 11105, upload-time = "2026-12-03T04:02:24.903Z" },
 ]
 
 [[package]]
@@ -1169,9 +1250,10 @@ all = [
     { name = "boto3" },
     { name = "botocore" },
     { name = "google-auth" },
+    { name = "pypsrp", extra = ["credssp", "kerberos"] },
     { name = "pyspnego" },
     { name = "pyvmomi" },
-    { name = "pywinrm" },
+    { name = "pywinrm", extra = ["credssp", "kerberos"] },
     { name = "requests-ntlm" },
 ]
 aws = [
@@ -1193,8 +1275,9 @@ vmware = [
     { name = "pyvmomi" },
 ]
 winrm = [
+    { name = "pypsrp", extra = ["credssp", "kerberos"] },
     { name = "pyspnego" },
-    { name = "pywinrm" },
+    { name = "pywinrm", extra = ["credssp", "kerberos"] },
     { name = "requests-ntlm" },
 ]
 
@@ -1217,9 +1300,10 @@ all = [
     { name = "boto3", specifier = ">=1.35" },
     { name = "botocore", specifier = ">=1.35" },
     { name = "google-auth", specifier = ">=2.30" },
+    { name = "pypsrp", extras = ["kerberos", "credssp"], specifier = ">=0.9" },
     { name = "pyspnego", specifier = ">=0.11" },
     { name = "pyvmomi", specifier = ">=9.0" },
-    { name = "pywinrm", specifier = ">=0.5" },
+    { name = "pywinrm", extras = ["kerberos", "credssp"], specifier = ">=0.5" },
     { name = "requests-ntlm", specifier = ">=1.3" },
 ]
 aws = [
@@ -1237,8 +1321,9 @@ azure = [
 gcp = [{ name = "google-auth", specifier = ">=2.30" }]
 vmware = [{ name = "pyvmomi", specifier = ">=9.0" }]
 winrm = [
+    { name = "pypsrp", extras = ["kerberos", "credssp"], specifier = ">=0.9" },
     { name = "pyspnego", specifier = ">=0.11" },
-    { name = "pywinrm", specifier = ">=0.5" },
+    { name = "pywinrm", extras = ["kerberos", "credssp"], specifier = ">=0.5" },
     { name = "requests-ntlm", specifier = ">=1.3" },
 ]
 
