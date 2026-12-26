@@ -51,6 +51,20 @@ winrm = [
     "pyspnego>=0.11",
 ]
 
+# The network connections of the bundled ansible.netcommon: network_cli over libssh or paramiko, and
+# netconf. jxmlease is what its netconf_get module needs for display=json.
+network = [
+    "ansible-pylibssh>=1.4",
+    "paramiko>=3.5",
+    "ncclient>=0.7",
+    "jxmlease>=1.0",
+]
+
+# What modules need on the machine that runs the play: pexpect for ansible.builtin.expect.
+controller = [
+    "pexpect>=4.9",
+]
+
 # Convenience group: install everything (default for official image)
 all = [
     { include-group = "aws" },
@@ -58,6 +72,8 @@ all = [
     { include-group = "gcp" },
     { include-group = "vmware" },
     { include-group = "winrm" },
+    { include-group = "network" },
+    { include-group = "controller" },
 ]
 
 [tool.uv]
@@ -67,3 +83,6 @@ environments = [
 ]
 # Some Azure SDK packages the collection needs ship only as pre-releases; allow them when necessary
 prerelease = "allow"
+# The network connections use released versions: ansible-pylibssh carries the SSH library that sends a
+# device its credentials, and lxml parses what the device answers
+prerelease-package = { ansible-pylibssh = "disallow", lxml = "disallow" }
