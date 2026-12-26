@@ -25,6 +25,11 @@ FROM python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6
 
 COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /usr/local/bin/
 
+# The Kerberos bindings of the winrm group (pykerberos, gssapi, krb5) have no Linux wheels, so they
+# are compiled here. The runtime stage gets the built venv, never the compiler or the headers.
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libkrb5-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /opt/ansible-deps
 COPY runner-images/ansible/pyproject.toml runner-images/ansible/uv.lock ./
 RUN uv sync --frozen --group all --no-dev --no-install-project
@@ -58,12 +63,19 @@ FROM python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6
 
 # System packages required by Ansible modules / connections (upgrade first to pull security patches);
 # iptables and nftables are for the launcher's one-shot jobs-network firewall writer (#933, D5)
+# krb5-user (kinit, klist) and the Kerberos libraries are for Windows hosts, over WinRM and PSRP
 # Remove pip/ensurepip from stdlib - uv handles package management, pip is a vulnerability surface
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         openssh-client git sshpass ca-certificates iptables nftables \
+        libkrb5-3 libgssapi-krb5-2 krb5-user \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/python3.14/ensurepip /usr/local/lib/python3.14/site-packages/pip* \
     && ln -sf /usr/local/bin/python3 /usr/bin/python3
+
+# Kerberos finds a domain's controllers in DNS and is told no realm. A site that needs its own
+# settings replaces this file in an execution environment built on this image.
+RUN printf '%s\n' '[libdefaults]' '    dns_lookup_kdc = true' '    dns_lookup_realm = false' '    rdns = false' \
+        > /etc/krb5.conf
 
 # Copy the pre-built venv from the python-deps stage
 COPY --from=python-deps /opt/ansible-deps/.venv /opt/ansible-deps/.venv

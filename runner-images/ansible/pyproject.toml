@@ -40,10 +40,13 @@ vmware = [
     "pyvmomi>=9.0",
 ]
 
-# WinRM transport for the bundled Windows collections: pywinrm, NTLM authentication
-# (requests-ntlm) and its message encryption (pyspnego).
+# The Windows connections of the bundled collections, with the transports AWX's image has: WinRM
+# (pywinrm) and PSRP (pypsrp), each with NTLM (requests-ntlm, pyspnego), Kerberos and CredSSP. The
+# Kerberos bindings the extras bring (pykerberos, gssapi, krb5) are published for Linux as source
+# only, so the Dockerfiles' python-deps stage has a compiler and the Kerberos headers.
 winrm = [
-    "pywinrm>=0.5",
+    "pywinrm[kerberos,credssp]>=0.5",
+    "pypsrp[kerberos,credssp]>=0.9",
     "requests-ntlm>=1.3",
     "pyspnego>=0.11",
 ]
