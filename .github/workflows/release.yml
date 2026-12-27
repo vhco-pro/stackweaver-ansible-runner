@@ -72,6 +72,15 @@ jobs:
           docker run --rm -i --read-only --tmpfs /tmp --network none --entrypoint python "$IMAGE" -
           < runner-images/ansible/tests/smoke_windows_transports.py
 
+      # The same for the network connections, rsync, expect and unzip, for the dated notice and the
+      # licence of the collection files the image changes, and for build tools, which must not be in it.
+      - name: Check that the controller-side tools load and run
+        env:
+          IMAGE: ghcr.io/vhco-pro/stackweaver-ansible-runner@${{ steps.build.outputs.image-digest }}
+        run: >
+          docker run --rm -i --read-only --tmpfs /tmp --network none --entrypoint python "$IMAGE" -
+          < runner-images/ansible/tests/smoke_controller_tools.py
+
   merge:
     needs: build
     permissions:
