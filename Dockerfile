@@ -113,12 +113,18 @@ RUN ln -s stackweaver-launcher /usr/local/bin/ansible-runner
 RUN useradd -m -u 1001 stackweaver && ln -s /tmp /home/stackweaver/.ansible
 # A launcher's node-local, read-only cache copy (RUNNER_CACHE_DIR): owned by the image's user, so a
 # named volume mounted here starts out writable by an in-process launcher too.
-RUN mkdir -p /var/cache/stackweaver-launcher && chown stackweaver:stackweaver /var/cache/stackweaver-launcher
-USER stackweaver
-
-# Working directories
-RUN mkdir -p /home/stackweaver/workspaces/ansible-sync \
-             /home/stackweaver/workspaces/ansible-jobs
+# The working directories are made here as well.
+# A platform may run the image as a uid of its own choosing, always with the root group (OpenShift's
+# restricted-v2), so what the image makes for writing belongs to that group with the owner's
+# permissions. scripts/image-identity-check.sh holds every image to it.
+RUN mkdir -p /var/cache/stackweaver-launcher \
+             /home/stackweaver/workspaces/ansible-sync \
+             /home/stackweaver/workspaces/ansible-jobs && \
+    chown -R stackweaver /home/stackweaver/workspaces /var/cache/stackweaver-launcher && \
+    chgrp -R 0 /home/stackweaver /var/cache/stackweaver-launcher && \
+    chmod -R g=u /home/stackweaver /var/cache/stackweaver-launcher
+# By number, so that a pod can tell the user is not root (runAsNonRoot).
+USER 1001
 
 WORKDIR /home/stackweaver
 
