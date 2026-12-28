@@ -9,6 +9,7 @@
 [![CodeQL](https://github.com/vhco-pro/stackweaver-ansible-runner/actions/workflows/codeql.yml/badge.svg)](https://github.com/vhco-pro/stackweaver-ansible-runner/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/vhco-pro/stackweaver-ansible-runner/badge)](https://scorecard.dev/viewer/?uri=github.com/vhco-pro/stackweaver-ansible-runner)
 [![Docs](https://img.shields.io/badge/docs-stackweaver.sh-0ea5e9)](https://stackweaver.sh/docs)
+[![License Apache-2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
 The self-hosted Ansible runner for the [Stackweaver](https://stackweaver.sh) DevOps platform.
 
