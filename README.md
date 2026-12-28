@@ -15,8 +15,6 @@ The self-hosted Ansible runner for the [Stackweaver](https://stackweaver.sh) Dev
 
 </div>
 
-This is the public release repository for the Stackweaver Ansible Runner. It is published from the Stackweaver source tree on every release. See the [release sync architecture](https://stackweaver.sh/docs/security/sync-architecture) for how releases are built, signed, and mirrored here.
-
 ## Overview
 
 This runner executes Ansible playbooks as part of the Stackweaver orchestration pipeline. It connects to the Stackweaver API via Redis queue, receives jobs, and streams logs back in real-time. Includes built-in support for OIDC workload identity and common Ansible collections (AWS, Azure, GCP, VMware).
