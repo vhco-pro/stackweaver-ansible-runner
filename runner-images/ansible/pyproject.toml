@@ -10,8 +10,10 @@ dependencies = [
     # ships, and the version locked in uv.lock is the one lever for the image's collection set.
     # Floor at 14.2 because it bundles azure.azcollection 3.20.0, which adds the AZURE_TENANT_ID
     # fallback + caller subscription_id merge for workload identity
-    # (ansible-collections/azure#2274). NO upper cap, so Renovate tracks the latest ansible.
-    "ansible>=14.2",
+    # (ansible-collections/azure#2274).
+    # Ansible 15 bundles community.vmware 7, which removed the vmware_vm_inventory plugin
+    # that Stackweaver's VMware inventory generator still uses.
+    "ansible>=14.2,<15",
     "ansible-lint>=25.0",
     "jmespath>=1.0",
     "netaddr>=1.0",

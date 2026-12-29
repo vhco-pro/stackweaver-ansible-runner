@@ -1537,7 +1537,7 @@ winrm = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ansible", specifier = ">=14.2" },
+    { name = "ansible", specifier = ">=14.2,<15" },
     { name = "ansible-lint", specifier = ">=25.0" },
     { name = "jmespath", specifier = ">=1.0" },
     { name = "netaddr", specifier = ">=1.0" },
