@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/michielvha/stackweaver/core/runnercontract"
+	"github.com/michielvha/stackweaver/core/services/outbound"
 )
 
 var (
@@ -123,7 +124,7 @@ func (v *PipVerifier) client(index *url.URL) *http.Client {
 	}
 	t, ok := c.Transport.(*http.Transport)
 	if !ok || t == nil {
-		t = http.DefaultTransport.(*http.Transport) //nolint:forcetypeassert // the standard library's transport
+		t = outbound.OperatorTransport()
 	}
 	t = t.Clone()
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
