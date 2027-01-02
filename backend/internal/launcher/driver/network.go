@@ -18,8 +18,9 @@ import (
 
 // MetadataCIDRs are the cloud metadata ranges no job on a platform-identity pool may reach (D5):
 // AWS, Azure and GCP instance metadata and the EKS Pod Identity agent live in link-local space,
-// with the AWS IPv6 endpoints in fd00:ec2::/64 and GCP's in fd20:ce::/64.
-var MetadataCIDRs = []string{"169.254.0.0/16", "fd00:ec2::/64", "fd20:ce::/64"}
+// with the AWS IPv6 endpoints in fd00:ec2::/64 and GCP's in fd20:ce::/64. Alibaba Cloud's address is in
+// the carrier-grade NAT range.
+var MetadataCIDRs = []string{"169.254.0.0/16", "100.100.100.200/32", "fd00:ec2::/64", "fd20:ce::/64"}
 
 // PrivateCIDRs are the private address ranges: RFC 1918, the carrier-grade NAT range and IPv6 unique
 // local addresses. Under strict hosted isolation no job reaches them but for the allowed endpoints,

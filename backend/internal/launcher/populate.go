@@ -4,6 +4,7 @@ package launcher
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -20,6 +21,8 @@ import (
 	"github.com/michielvha/stackweaver/backend/internal/launcher/cache"
 	"github.com/michielvha/stackweaver/core/runnercontract"
 	"github.com/michielvha/stackweaver/core/security/urlredact"
+	"github.com/michielvha/stackweaver/core/services/outbound"
+	"golang.org/x/net/http/httpproxy"
 )
 
 // errStrictOffline is hosted.strict refusing a launcher that would promote tofu releases without
@@ -120,23 +123,33 @@ func (l *Launcher) defaultVerifiers(m *runnercontract.Mirror) map[runnercontract
 	}
 }
 
-// mirrorHTTPClient trusts the mirror block's extra roots beside the system's, so an internal
-// mirror's certificate verifies.
+// mirrorHTTPClient reaches the mirror block's sources as a job does: through the block's proxy, unless
+// the launcher has one of its own, and trusting the block's extra roots beside the system's, so that an
+// internal mirror's certificate verifies.
 func mirrorHTTPClient(m *runnercontract.Mirror) *http.Client {
-	c := &http.Client{Timeout: 5 * time.Minute}
-	if m.CACertificates == "" {
-		return c
+	proxy := httpproxy.FromEnvironment()
+	proxy.HTTPProxy = cmp.Or(proxy.HTTPProxy, m.HTTPProxy)
+	proxy.HTTPSProxy = cmp.Or(proxy.HTTPSProxy, m.HTTPSProxy)
+	proxy.NoProxy = cmp.Or(proxy.NoProxy, m.NoProxy)
+	through := proxy.ProxyFunc()
+	guarded := outbound.OperatorTransport()
+	t := guarded.Clone()
+	t.Proxy = func(r *http.Request) (*url.URL, error) {
+		if _, err := guarded.Proxy(r); err != nil { // a platform address, also behind a proxy
+			return nil, err
+		}
+		return through(r.URL)
 	}
-	pool, err := x509.SystemCertPool()
-	if err != nil || pool == nil {
-		pool = x509.NewCertPool()
+	if m.CACertificates != "" {
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if pool.AppendCertsFromPEM([]byte(m.CACertificates)) {
+			t.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+		}
 	}
-	if pool.AppendCertsFromPEM([]byte(m.CACertificates)) {
-		t := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // the standard library's transport
-		t.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
-		c.Transport = t
-	}
-	return c
+	return &http.Client{Timeout: 5 * time.Minute, Transport: t}
 }
 
 // queuePromotions hands a heartbeat's promotions to the populator, each once.

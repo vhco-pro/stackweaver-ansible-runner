@@ -70,11 +70,22 @@ func galaxyPort(u *url.URL) string {
 	}
 }
 
+// galaxyServers are the addresses to ask, in order. A server named by its root is asked below /api/
+// too, where ansible-galaxy finds its API.
 func galaxyServers(servers []GalaxyServer) []GalaxyServer {
 	if len(servers) == 0 {
 		return []GalaxyServer{{URL: DefaultGalaxyServer}}
 	}
-	return servers
+	var out []GalaxyServer
+	for _, s := range servers {
+		s.URL = strings.TrimRight(s.URL, "/") + "/"
+		out = append(out, s)
+		if !strings.Contains(s.URL, "/api/") {
+			s.URL += "api/"
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // CollectionVerifier promotes a Galaxy collection tarball only after it hashes to the

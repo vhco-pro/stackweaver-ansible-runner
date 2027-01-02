@@ -10,10 +10,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/michielvha/stackweaver/core/services/outbound"
 )
 
 // ruleIndex is the line of script holding rule, or -1.
@@ -63,7 +66,7 @@ func TestFirewallScript_APIAllowMatchesTheOriginalDestination(t *testing.T) {
 		t.Errorf("the forward chain still allows the API by its post-DNAT destination only:\n%s", script)
 	}
 	// The stack's network and the metadata ranges are still refused for everything else.
-	for _, deny := range []string{"192.168.208.0/20", "169.254.0.0/16", "172.31.0.0/16", "172.31.0.1/32"} {
+	for _, deny := range []string{"192.168.208.0/20", "169.254.0.0/16", "100.100.100.200/32", "172.31.0.0/16", "172.31.0.1/32"} {
 		if ruleIndex(script, fmt.Sprintf("-A %s -d %s -j REJECT", chain, deny)) < 0 {
 			t.Errorf("no reject of %s:\n%s", deny, script)
 		}
@@ -110,6 +113,28 @@ func TestFirewallScript_DeniesTheAzurePlatformAddressInEveryMode(t *testing.T) {
 		}
 		if ruleIndex(script, fmt.Sprintf("-A %s -d 168.63.129.16/32 -j REJECT", chainName(pol.Name))) < 0 {
 			t.Errorf("host-identity %t: 168.63.129.16 is not refused:\n%s", hostIdentity, script)
+		}
+	}
+}
+
+// Every metadata address is refused in platform mode and open to a host-identity job, and the launcher's list
+// is the one outbound requests use (#933, D5).
+func TestFirewallScript_MetadataFollowsTheNetworkMode(t *testing.T) {
+	for _, hostIdentity := range []bool{false, true} {
+		pol := NetworkPolicy{Name: "jobs", AllowMetadata: hostIdentity}
+		script, err := FirewallScript(pol, []string{"172.30.0.0/16"}, []string{"172.30.0.1"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cidr := range []string{"169.254.0.0/16", "100.100.100.200/32"} {
+			if denied := ruleIndex(script, fmt.Sprintf("-A %s -d %s -j REJECT", chainName(pol.Name), cidr)) >= 0; denied == hostIdentity {
+				t.Errorf("host-identity %t: %s refused %t", hostIdentity, cidr, denied)
+			}
+		}
+	}
+	for _, cidr := range slices.Concat(MetadataCIDRs, AlwaysDenyCIDRs) {
+		if !outbound.PlatformIP(netip.MustParsePrefix(cidr).Addr().AsSlice()) {
+			t.Errorf("%s is closed to jobs and open to outbound requests", cidr)
 		}
 	}
 }
@@ -213,7 +238,7 @@ func TestNFTablesScript_RendersTheJobsPolicy(t *testing.T) {
 		}
 	}
 	for _, deny := range []string{
-		"ip daddr 168.63.129.16/32 reject", "ip daddr 169.254.0.0/16 reject", "ip6 daddr fd00:ec2::/64 reject", "ip6 daddr fd20:ce::/64 reject",
+		"ip daddr 168.63.129.16/32 reject", "ip daddr 169.254.0.0/16 reject", "ip daddr 100.100.100.200/32 reject", "ip6 daddr fd00:ec2::/64 reject", "ip6 daddr fd20:ce::/64 reject",
 		"ip daddr 192.168.208.0/20 reject", "ip daddr 10.89.1.0/24 reject", "ip daddr 10.89.0.0/24 reject", "ip daddr 10.89.0.1/32 reject",
 	} {
 		if indexOf(jobs, deny) < 0 {

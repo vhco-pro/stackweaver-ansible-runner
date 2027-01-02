@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/michielvha/stackweaver/core/runnercontract"
+	"github.com/michielvha/stackweaver/core/services/outbound"
 )
 
 // Verification modes an upload records (core/models CacheVerified and CacheVerifiedOffline).
@@ -193,7 +194,9 @@ func dirSize(dir string) int64 {
 }
 
 // httpClient is what verifiers fetch with: bounded, so a hung source cannot stall the populator.
-func httpClient() *http.Client { return &http.Client{Timeout: 5 * time.Minute} }
+func httpClient() *http.Client {
+	return &http.Client{Timeout: 5 * time.Minute, Transport: outbound.OperatorTransport()}
+}
 
 // maxArtifactBytes bounds one fetched artifact.
 const maxArtifactBytes int64 = 1 << 30

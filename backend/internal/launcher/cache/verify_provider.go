@@ -16,12 +16,13 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/michielvha/stackweaver/core/runnercontract"
+	"golang.org/x/mod/sumdb/dirhash"
 )
 
 // ProviderVerifier promotes a provider package only after it matches the configuration's
 // dependency lock file and its source's proof (D7, AC35): from a registry, the GPG signature of the
 // shasums document against the keys the registry lists and the zip against the shasum; from the
-// mirror block's provider network mirror, the zip against the mirror's zh: hashes.
+// mirror block's provider network mirror, the zip against the zh: and h1: hashes the mirror publishes.
 type ProviderVerifier struct {
 	// NetworkMirror is the mirror block's provider network mirror; empty means each provider's own
 	// registry.
@@ -66,15 +67,20 @@ func (v *ProviderVerifier) Verify(ctx context.Context, e runnercontract.CacheEnt
 	}
 	var (
 		zipURL string
-		want   []string
+		want   []string // the zip's digest must be one of these, when there are any
+		h1     []string // and the hash of its files one of these
 		source string
 	)
 	if v.NetworkMirror != "" {
-		u, w, err := v.fromMirror(ctx, client, parts, e.Version, e.Platform)
+		u, hashes, err := v.fromMirror(ctx, client, parts, e.Version, e.Platform)
 		if err != nil {
 			return nil, err
 		}
-		zipURL, want, source = u, w, u
+		zipURL, source = u, u
+		want, h1 = lockedZipHashes(hashes), packageHashes(hashes)
+		if len(want) == 0 && len(h1) == 0 {
+			return nil, fmt.Errorf("the mirror publishes no zh: or h1: hash for %s %s %s", e.Name, e.Version, e.Platform)
+		}
 	} else {
 		pkg, err := v.fromRegistry(ctx, client, parts, e.Version, osName, arch, dir)
 		if err != nil {
@@ -87,11 +93,20 @@ func (v *ProviderVerifier) Verify(ctx context.Context, e runnercontract.CacheEnt
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains(want, got) {
+	if len(want) > 0 && !slices.Contains(want, got) {
 		return nil, fmt.Errorf("%w: %s %s %s hashes to %s, its source publishes %v", ErrPoisoned, e.Name, e.Version, e.Platform, got, want)
 	}
 	if !slices.Contains(locked, got) {
 		return nil, fmt.Errorf("%w: %s %s %s hashes to %s, which the configuration's lock file does not pin", ErrPoisoned, e.Name, e.Version, e.Platform, got)
+	}
+	if len(h1) > 0 {
+		files, err := dirhash.HashZip(zip, dirhash.Hash1)
+		if err != nil {
+			return nil, fmt.Errorf("%w: reading the package of %s %s %s: %v", ErrPoisoned, e.Name, e.Version, e.Platform, err)
+		}
+		if !slices.Contains(h1, files) {
+			return nil, fmt.Errorf("%w: the files of %s %s %s hash to %s, its mirror publishes %v", ErrPoisoned, e.Name, e.Version, e.Platform, files, h1)
+		}
 	}
 	return &Artifact{Path: zip, SHA256: got, Size: size, SourceURL: source, Verification: Verified}, nil
 }
@@ -215,11 +230,18 @@ func (v *ProviderVerifier) fromMirror(ctx context.Context, c *http.Client, addr 
 	if err != nil {
 		return "", nil, err
 	}
-	want := lockedZipHashes(a.Hashes)
-	if len(want) == 0 {
-		return "", nil, fmt.Errorf("the mirror publishes no zh: hash for %s %s %s", strings.Join(addr, "/"), version, platform)
+	return zipURL.String(), a.Hashes, nil
+}
+
+// packageHashes are the hashes of a package's files in a mirror's hash list, in the h1: scheme.
+func packageHashes(hashes []string) []string {
+	var out []string
+	for _, h := range hashes {
+		if strings.HasPrefix(h, "h1:") {
+			out = append(out, h)
+		}
 	}
-	return zipURL.String(), want, nil
+	return out
 }
 
 // lockedZipHashes are the zip digests of a lock file's or mirror's hash list ("zh:<hex>").

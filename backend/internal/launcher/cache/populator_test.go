@@ -3,6 +3,7 @@
 package cache
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -22,6 +23,7 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/michielvha/stackweaver/core/runnercontract"
+	"golang.org/x/mod/sumdb/dirhash"
 )
 
 // fakeCosign writes a cosign stand-in that records its arguments and succeeds unless fail is set.
@@ -241,6 +243,61 @@ func TestProviderVerifier_NetworkMirror(t *testing.T) {
 	}
 }
 
+// The mirror protocol's own example, and a mirror made by the engine, publish h1: hashes.
+func TestProviderVerifier_NetworkMirrorWithPackageHashes(t *testing.T) {
+	pack := func(content string) []byte {
+		var buf bytes.Buffer
+		w := zip.NewWriter(&buf)
+		f, err := w.Create("terraform-provider-null_v3.2.4")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.Write([]byte(content))
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	hash := func(pkg []byte) string {
+		path := filepath.Join(t.TempDir(), "p.zip")
+		if err := os.WriteFile(path, pkg, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h, err := dirhash.HashZip(path, dirhash.Hash1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	good, other := pack("provider"), pack("another")
+	for _, tc := range []struct {
+		name, hashes string
+		served       []byte
+		poisoned     bool
+	}{
+		{"the published package", fmt.Sprintf(`["%s"]`, hash(good)), good, false},
+		{"another package", fmt.Sprintf(`["%s"]`, hash(good)), other, true},
+		{"no archive", fmt.Sprintf(`["%s"]`, hash(good)), []byte("no zip"), true},
+		{"a matching package hash beside another zip hash", fmt.Sprintf(`["%s","zh:%s"]`, hash(good), digest(other)), good, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, ".json") {
+					_, _ = fmt.Fprintf(w, `{"archives":{"linux_amd64":{"url":"null.zip","hashes":%s}}}`, tc.hashes)
+					return
+				}
+				_, _ = w.Write(tc.served)
+			}))
+			t.Cleanup(srv.Close)
+			v := &ProviderVerifier{NetworkMirror: srv.URL}
+			_, err := v.Verify(t.Context(), providerEntry("registry.opentofu.org", "zh:"+digest(tc.served)), t.TempDir())
+			if tc.poisoned != errors.Is(err, ErrPoisoned) || !tc.poisoned && err != nil {
+				t.Errorf("verifying: %v, want poisoned = %t", err, tc.poisoned)
+			}
+		})
+	}
+}
+
 func galaxyServer(t *testing.T, published, served []byte) *httptest.Server {
 	t.Helper()
 	var srv *httptest.Server
@@ -323,6 +380,37 @@ func TestCollectionVerifier_ChecksArtifactSHA256(t *testing.T) {
 	bad := galaxyServer(t, tarball, []byte("a tampered tarball"))
 	if _, err := (&CollectionVerifier{Servers: []GalaxyServer{{URL: bad.URL + "/api/"}}}).Verify(t.Context(), e, t.TempDir()); !errors.Is(err, ErrPoisoned) {
 		t.Errorf("a tarball that does not match artifact.sha256: %v, want ErrPoisoned", err)
+	}
+}
+
+// ansible-galaxy finds the API of a server named by its root, as the public Galaxy usually is, so
+// what it installed from there is verified there too. The root itself answers with its web page.
+func TestGalaxyVerifiersFindTheAPIOfAServerRoot(t *testing.T) {
+	const commit = "0123456789abcdef0123456789abcdef01234567"
+	artifact := []byte("fixture")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v3/collections/acme/tools/versions/1.0.0/":
+			_, _ = fmt.Fprintf(w, `{"download_url":"/artifact","artifact":{"sha256":%q}}`, digest(artifact))
+		case "/api/v1/roles/":
+			_, _ = w.Write([]byte(`{"results":[{"github_user":"acme","github_repo":"tools"}]}`))
+		case "/artifact":
+			_, _ = w.Write(artifact)
+		default:
+			_, _ = w.Write([]byte("<!doctype html>"))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	for _, root := range []string{srv.URL, srv.URL + "/"} {
+		servers := []GalaxyServer{{URL: root}}
+		for kind, v := range map[string]Verifier{
+			"collection": &CollectionVerifier{Servers: servers},
+			"role":       &RoleVerifier{Servers: servers, Git: fakeGit{commit: commit}, ArchiveURL: func(_, _, _ string) string { return srv.URL + "/artifact" }},
+		} {
+			if _, err := v.Verify(t.Context(), runnercontract.CacheEntry{Name: "acme.tools", Version: "1.0.0"}, t.TempDir()); err != nil {
+				t.Errorf("%s from %s: %v", kind, root, err)
+			}
+		}
 	}
 }
 
