@@ -358,7 +358,7 @@ func TestCollectionVerifierOnlyAuthenticatesToGalaxyOrigin(t *testing.T) {
 			}))
 			t.Cleanup(hub.Close)
 			v := CollectionVerifier{Servers: []GalaxyServer{{URL: hub.URL + "/api/", Token: "cache-test-value"}}}
-			entry := runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, Name: "acme.tools", Version: "1.0.0"}
+			entry := runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, Name: "acme.tools", Version: "1.0.0", Server: runnercontract.GalaxyServerID(hub.URL)}
 			if _, err := v.Verify(t.Context(), entry, t.TempDir()); err != nil {
 				t.Fatal(err)
 			}
@@ -370,6 +370,7 @@ func TestCollectionVerifier_ChecksArtifactSHA256(t *testing.T) {
 	tarball := []byte("ansible.posix 2.2.2")
 	e := runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, Name: "ansible.posix", Version: "2.2.2"}
 	good := galaxyServer(t, tarball, tarball)
+	e.Server = runnercontract.GalaxyServerID(good.URL)
 	a, err := (&CollectionVerifier{Servers: []GalaxyServer{{URL: good.URL + "/api/"}}}).Verify(t.Context(), e, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -378,8 +379,36 @@ func TestCollectionVerifier_ChecksArtifactSHA256(t *testing.T) {
 		t.Errorf("artifact = %+v", a)
 	}
 	bad := galaxyServer(t, tarball, []byte("a tampered tarball"))
+	e.Server = runnercontract.GalaxyServerID(bad.URL)
 	if _, err := (&CollectionVerifier{Servers: []GalaxyServer{{URL: bad.URL + "/api/"}}}).Verify(t.Context(), e, t.TempDir()); !errors.Is(err, ErrPoisoned) {
 		t.Errorf("a tarball that does not match artifact.sha256: %v, want ErrPoisoned", err)
+	}
+}
+
+// Each server answers for its own collections: an entry is fetched from the server it names, whatever
+// the others hold, and from none when the deployment does not name that server.
+func TestCollectionVerifier_AsksTheServerTheEntryNames(t *testing.T) {
+	first, second := galaxyServer(t, []byte("first"), []byte("first")), galaxyServer(t, []byte("second"), []byte("second"))
+	v := &CollectionVerifier{Servers: []GalaxyServer{{URL: first.URL + "/api/"}, {URL: second.URL + "/api/"}}}
+	e := runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, Name: "ansible.posix", Version: "2.2.2"}
+	for server, want := range map[string]string{first.URL: "first", second.URL: "second"} {
+		e.Server = runnercontract.GalaxyServerID(server)
+		a, err := v.Verify(t.Context(), e, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.SHA256 != digest([]byte(want)) {
+			t.Errorf("the entry of the %s server has digest %s", want, a.SHA256)
+		}
+	}
+	role := &RoleVerifier{Servers: v.Servers, Git: fakeGit{}}
+	for _, server := range []string{"", "https://other.example.test"} {
+		e.Server = server
+		for name, verifier := range map[string]Verifier{"collection": v, "role": role} {
+			if _, err := verifier.Verify(t.Context(), e, t.TempDir()); err == nil || !strings.Contains(err.Error(), "does not configure the Galaxy server") {
+				t.Errorf("%s of server %q: %v, want it refused", name, server, err)
+			}
+		}
 	}
 }
 
@@ -407,7 +436,7 @@ func TestGalaxyVerifiersFindTheAPIOfAServerRoot(t *testing.T) {
 			"collection": &CollectionVerifier{Servers: servers},
 			"role":       &RoleVerifier{Servers: servers, Git: fakeGit{commit: commit}, ArchiveURL: func(_, _, _ string) string { return srv.URL + "/artifact" }},
 		} {
-			if _, err := v.Verify(t.Context(), runnercontract.CacheEntry{Name: "acme.tools", Version: "1.0.0"}, t.TempDir()); err != nil {
+			if _, err := v.Verify(t.Context(), runnercontract.CacheEntry{Name: "acme.tools", Version: "1.0.0", Server: runnercontract.GalaxyServerID(srv.URL)}, t.TempDir()); err != nil {
 				t.Errorf("%s from %s: %v", kind, root, err)
 			}
 		}
@@ -447,7 +476,7 @@ func TestRoleVerifier_KeysTheArchiveByTheTagsCommit(t *testing.T) {
 		Git:        fakeGit{commit: commit},
 		ArchiveURL: func(u, r, c string) string { return srv.URL + "/archive/" + u + "/" + r + "/" + c + ".tar.gz" },
 	}
-	a, err := v.Verify(t.Context(), runnercontract.CacheEntry{Kind: runnercontract.CacheKindRole, Name: "geerlingguy.docker", Version: "7.4.1"}, t.TempDir())
+	a, err := v.Verify(t.Context(), runnercontract.CacheEntry{Kind: runnercontract.CacheKindRole, Name: "geerlingguy.docker", Version: "7.4.1", Server: runnercontract.GalaxyServerID(srv.URL)}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +505,7 @@ func TestGalaxyVerifiersRefuseAVersionThatIsNone(t *testing.T) {
 			t.Fatal(err)
 		}
 		for name, v := range map[string]Verifier{"role": role, "collection": collection} {
-			if _, err := v.Verify(t.Context(), runnercontract.CacheEntry{Name: "acme.web", Version: version}, dir); err == nil {
+			if _, err := v.Verify(t.Context(), runnercontract.CacheEntry{Name: "acme.web", Version: version, Server: runnercontract.GalaxyServerID(srv.URL)}, dir); err == nil {
 				t.Errorf("%s version %q was accepted", name, version)
 			}
 		}

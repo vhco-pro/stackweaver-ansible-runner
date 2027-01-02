@@ -41,7 +41,7 @@ func TestHeartbeatPromotionsArePopulated(t *testing.T) {
 	const org = "11111111-1111-1111-1111-111111111111"
 	api := newFakeAPI(t, runnercontract.CapabilityJobToken, runnercontract.CapabilityClaimRecovery)
 	api.promotions = []runnercontract.CachePromotion{
-		{ID: "p-good", OrganizationID: org, JobID: "job-1", Entry: runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, Name: "community.general", Version: "9.4.0"}},
+		{ID: "p-good", OrganizationID: org, JobID: "job-1", Entry: runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, Name: "community.general", Version: "9.4.0", Server: "https://galaxy.example"}},
 		{ID: "p-bad", OrganizationID: org, JobID: "job-1", Entry: runnercontract.CacheEntry{Kind: runnercontract.CacheKindRole, Name: "evil.role", Version: "1.0.0"}},
 	}
 	l := New(testConfig(api), newFakeDriver("container"))
@@ -69,7 +69,7 @@ func TestHeartbeatPromotionsArePopulated(t *testing.T) {
 	}
 	u, _ := url.Parse(path)
 	q := u.Query()
-	if q.Get("promotion") != "p-good" || q.Get("organization") != org || q.Get("name") != "community.general" || q.Get("version") != "9.4.0" || q.Get("verification") != cache.Verified {
+	if q.Get("promotion") != "p-good" || q.Get("organization") != org || q.Get("name") != "community.general" || q.Get("version") != "9.4.0" || q.Get("server") != "https://galaxy.example" || q.Get("verification") != cache.Verified {
 		t.Errorf("upload query = %v", q)
 	}
 	if drop["poisoned"] != true || !strings.Contains(fmt.Sprint(drop["reason"]), "differs from the tag") {

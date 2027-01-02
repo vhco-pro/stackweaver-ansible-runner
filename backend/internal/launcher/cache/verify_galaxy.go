@@ -5,6 +5,7 @@ package cache
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -20,7 +21,7 @@ const DefaultGalaxyServer = "https://galaxy.ansible.com/api/"
 
 var galaxyName = regexp.MustCompile(`^[a-z0-9_]+\.[a-z0-9_]+$`)
 
-// GalaxyServer is a server the verifiers ask, in order: the mirror block's list, or the public one.
+// GalaxyServer is a server the verifiers ask: one of the mirror block's list, or the public one.
 type GalaxyServer struct {
 	URL   string
 	Token string //nolint:gosec // G117: the server's API token
@@ -70,22 +71,49 @@ func galaxyPort(u *url.URL) string {
 	}
 }
 
-// galaxyServers are the addresses to ask, in order. A server named by its root is asked below /api/
-// too, where ansible-galaxy finds its API.
-func galaxyServers(servers []GalaxyServer) []GalaxyServer {
+// serverOf is the one of servers that e comes from, at the addresses to ask in order. Another server can
+// serve something else under the same name and version, so an entry of a server the deployment does not
+// name is not verified. A server named by its root is asked below /api/ too, where ansible-galaxy finds
+// its API.
+func serverOf(servers []GalaxyServer, e runnercontract.CacheEntry) ([]GalaxyServer, error) {
 	if len(servers) == 0 {
-		return []GalaxyServer{{URL: DefaultGalaxyServer}}
+		servers = []GalaxyServer{{URL: DefaultGalaxyServer}}
 	}
-	var out []GalaxyServer
 	for _, s := range servers {
+		if e.Server == "" || runnercontract.GalaxyServerID(s.URL) != e.Server {
+			continue
+		}
 		s.URL = strings.TrimRight(s.URL, "/") + "/"
-		out = append(out, s)
+		at := []GalaxyServer{s}
 		if !strings.Contains(s.URL, "/api/") {
 			s.URL += "api/"
-			out = append(out, s)
+			at = append(at, s)
 		}
+		return at, nil
 	}
-	return out
+	return nil, fmt.Errorf("the deployment does not configure the Galaxy server of %s %s", e.Name, e.Version)
+}
+
+// verifyAt runs verify at each address of the server e comes from until one answers for e. An archive
+// that differs from what its server publishes ends it.
+func verifyAt(servers []GalaxyServer, e runnercontract.CacheEntry, verify func(GalaxyServer, *url.URL) (*Artifact, error)) (*Artifact, error) {
+	at, err := serverOf(servers, e)
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, s := range at {
+		base, err := url.Parse(s.URL)
+		if err != nil {
+			return nil, fmt.Errorf("parsing the address of the Galaxy server: %w", err)
+		}
+		a, err := verify(s, base)
+		if err == nil || errors.Is(err, ErrPoisoned) {
+			return a, err
+		}
+		errs = append(errs, err)
+	}
+	return nil, errors.Join(errs...)
 }
 
 // CollectionVerifier promotes a Galaxy collection tarball only after it hashes to the
@@ -100,57 +128,49 @@ func (v *CollectionVerifier) Verify(ctx context.Context, e runnercontract.CacheE
 	if !galaxyName.MatchString(e.Name) || !e.ValidVersion() {
 		return nil, fmt.Errorf("%q %q is not a collection name and version", e.Name, e.Version)
 	}
-	ns, name, _ := strings.Cut(e.Name, ".")
 	client := v.HTTP
 	if client == nil {
 		client = httpClient()
 	}
-	var lastErr error
-	for _, s := range galaxyServers(v.Servers) {
-		base, err := url.Parse(strings.TrimRight(s.URL, "/") + "/")
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		doc, err := base.Parse("v3/collections/" + ns + "/" + name + "/versions/" + url.PathEscape(e.Version) + "/")
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		server := s.authorizedClient(client, base)
-		raw, err := fetchBytes(ctx, server, doc.String())
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		var meta struct {
-			DownloadURL string `json:"download_url"`
-			Artifact    struct {
-				Filename string `json:"filename"`
-				SHA256   string `json:"sha256"`
-			} `json:"artifact"`
-		}
-		if err := json.Unmarshal(raw, &meta); err != nil || meta.DownloadURL == "" || !validDigest(strings.ToLower(meta.Artifact.SHA256)) {
-			lastErr = fmt.Errorf("the server's document for %s %s carries no download_url and artifact.sha256", e.Name, e.Version)
-			continue
-		}
-		dl, err := doc.Parse(meta.DownloadURL)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		path := filepath.Join(dir, "collection.tar.gz")
-		got, size, err := fetchTo(ctx, server, dl.String(), path)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if want := strings.ToLower(meta.Artifact.SHA256); got != want {
-			return nil, fmt.Errorf("%w: %s %s hashes to %s, the server's artifact.sha256 is %s", ErrPoisoned, e.Name, e.Version, got, want)
-		}
-		return &Artifact{Path: path, SHA256: got, Size: size, SourceURL: dl.String(), Verification: Verified}, nil
+	return verifyAt(v.Servers, e, func(s GalaxyServer, base *url.URL) (*Artifact, error) {
+		return v.verify(ctx, client, s, base, e, dir)
+	})
+}
+
+func (v *CollectionVerifier) verify(ctx context.Context, client *http.Client, s GalaxyServer, base *url.URL, e runnercontract.CacheEntry, dir string) (*Artifact, error) {
+	ns, name, _ := strings.Cut(e.Name, ".")
+	doc, err := base.Parse("v3/collections/" + ns + "/" + name + "/versions/" + url.PathEscape(e.Version) + "/")
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("no Galaxy server served %s %s: %w", e.Name, e.Version, lastErr)
+	server := s.authorizedClient(client, base)
+	raw, err := fetchBytes(ctx, server, doc.String())
+	if err != nil {
+		return nil, err
+	}
+	var meta struct {
+		DownloadURL string `json:"download_url"`
+		Artifact    struct {
+			Filename string `json:"filename"`
+			SHA256   string `json:"sha256"`
+		} `json:"artifact"`
+	}
+	if err := json.Unmarshal(raw, &meta); err != nil || meta.DownloadURL == "" || !validDigest(strings.ToLower(meta.Artifact.SHA256)) {
+		return nil, fmt.Errorf("the server's document for %s %s carries no download_url and artifact.sha256", e.Name, e.Version)
+	}
+	dl, err := doc.Parse(meta.DownloadURL)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "collection.tar.gz")
+	got, size, err := fetchTo(ctx, server, dl.String(), path)
+	if err != nil {
+		return nil, err
+	}
+	if want := strings.ToLower(meta.Artifact.SHA256); got != want {
+		return nil, fmt.Errorf("%w: %s %s hashes to %s, the server's artifact.sha256 is %s", ErrPoisoned, e.Name, e.Version, got, want)
+	}
+	return &Artifact{Path: path, SHA256: got, Size: size, SourceURL: dl.String(), Verification: Verified}, nil
 }
 
 // RoleVerifier promotes a Galaxy role archive keyed by its tag's commit (D7): it reads the role's
@@ -170,7 +190,6 @@ func (v *RoleVerifier) Verify(ctx context.Context, e runnercontract.CacheEntry, 
 	if !galaxyName.MatchString(e.Name) || !e.ValidVersion() {
 		return nil, fmt.Errorf("%q %q is not a role name and tag", e.Name, e.Version)
 	}
-	ns, name, _ := strings.Cut(e.Name, ".")
 	client := v.HTTP
 	if client == nil {
 		client = httpClient()
@@ -185,42 +204,41 @@ func (v *RoleVerifier) Verify(ctx context.Context, e runnercontract.CacheEntry, 
 			return "https://github.com/" + url.PathEscape(user) + "/" + url.PathEscape(repo) + "/archive/" + commit + ".tar.gz"
 		}
 	}
-	var lastErr error
-	for _, s := range galaxyServers(v.Servers) {
-		base, err := url.Parse(strings.TrimRight(s.URL, "/") + "/")
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		q, _ := base.Parse("v1/roles/?owner__username=" + url.QueryEscape(ns) + "&name=" + url.QueryEscape(name))
-		raw, err := fetchBytes(ctx, s.authorizedClient(client, base), q.String())
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		var found struct {
-			Results []struct {
-				GitHubUser string `json:"github_user"`
-				GitHubRepo string `json:"github_repo"`
-			} `json:"results"`
-		}
-		if err := json.Unmarshal(raw, &found); err != nil || len(found.Results) == 0 {
-			lastErr = fmt.Errorf("the server knows no role %s", e.Name)
-			continue
-		}
-		r := found.Results[0]
-		repo := "https://github.com/" + r.GitHubUser + "/" + r.GitHubRepo
-		commit, err := git.TagCommit(ctx, repo, e.Version)
-		if err != nil {
-			return nil, fmt.Errorf("resolving the tag %s of %s: %w", e.Version, repo, err)
-		}
-		path := filepath.Join(dir, "role.tar.gz")
-		src := archive(r.GitHubUser, r.GitHubRepo, commit)
-		got, size, err := fetchTo(ctx, client, src, path)
-		if err != nil {
-			return nil, err
-		}
-		return &Artifact{Path: path, SHA256: got, Size: size, SourceURL: src, Verification: Verified, Version: e.Version + "@" + commit}, nil
+	return verifyAt(v.Servers, e, func(s GalaxyServer, base *url.URL) (*Artifact, error) {
+		return v.verify(ctx, client, git, archive, s, base, e, dir)
+	})
+}
+
+func (v *RoleVerifier) verify(ctx context.Context, client *http.Client, git GitRunner, archive func(user, repo, commit string) string, s GalaxyServer, base *url.URL, e runnercontract.CacheEntry, dir string) (*Artifact, error) {
+	ns, name, _ := strings.Cut(e.Name, ".")
+	q, err := base.Parse("v1/roles/?owner__username=" + url.QueryEscape(ns) + "&name=" + url.QueryEscape(name))
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("no Galaxy server served the role %s: %w", e.Name, lastErr)
+	raw, err := fetchBytes(ctx, s.authorizedClient(client, base), q.String())
+	if err != nil {
+		return nil, err
+	}
+	var found struct {
+		Results []struct {
+			GitHubUser string `json:"github_user"`
+			GitHubRepo string `json:"github_repo"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(raw, &found); err != nil || len(found.Results) == 0 {
+		return nil, fmt.Errorf("the server knows no role %s", e.Name)
+	}
+	r := found.Results[0]
+	repo := "https://github.com/" + r.GitHubUser + "/" + r.GitHubRepo
+	commit, err := git.TagCommit(ctx, repo, e.Version)
+	if err != nil {
+		return nil, fmt.Errorf("resolving the tag %s of %s: %w", e.Version, repo, err)
+	}
+	path := filepath.Join(dir, "role.tar.gz")
+	src := archive(r.GitHubUser, r.GitHubRepo, commit)
+	got, size, err := fetchTo(ctx, client, src, path)
+	if err != nil {
+		return nil, err
+	}
+	return &Artifact{Path: path, SHA256: got, Size: size, SourceURL: src, Verification: Verified, Version: e.Version + "@" + commit}, nil
 }
