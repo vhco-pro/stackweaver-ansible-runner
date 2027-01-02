@@ -89,7 +89,7 @@ func TestRealSource_Provider(t *testing.T) {
 }
 
 func TestRealSource_GalaxyCollection(t *testing.T) {
-	a, err := (&CollectionVerifier{}).Verify(t.Context(), runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, Name: "ansible.posix", Version: "2.2.2"}, t.TempDir())
+	a, err := (&CollectionVerifier{}).Verify(t.Context(), runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, Name: "ansible.posix", Version: "2.2.2", Server: runnercontract.GalaxyServerID(DefaultGalaxyServer)}, t.TempDir())
 	if err != nil {
 		var requestErr *url.Error
 		var networkErr net.Error

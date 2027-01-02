@@ -94,7 +94,7 @@ func TestCacheRefusalThroughLauncher(t *testing.T) {
 	promote := func() *models.CachePromotion {
 		p := &models.CachePromotion{
 			OrganizationID: org.ID, AgentPoolID: &pool.ID, RunnerID: runner.ID, JobKind: string(models.JobTypeTofuRun), JobID: "run-" + uuid.NewString()[:16],
-			Entry: models.JSONB{"kind": "collection", "name": "community.general", "version": "9.4." + uuid.NewString()[:4]}, Status: models.CachePromotionPending,
+			Entry: models.JSONB{"kind": "collection", "name": "community.general", "server": "https://galaxy.ansible.com", "version": "9.4." + uuid.NewString()[:4]}, Status: models.CachePromotionPending,
 		}
 		if err := db.Create(p).Error; err != nil {
 			t.Fatal(err)

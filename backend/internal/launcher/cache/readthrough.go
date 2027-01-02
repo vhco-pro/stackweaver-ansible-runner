@@ -76,6 +76,30 @@ type Preparation struct {
 	RemoteExhausted bool
 }
 
+// RemoveGalaxyCopies removes the collections and roles that an earlier version kept in the directory.
+// A job reads those through the API, which offers it only what its requirements name: the mount would
+// show it every other one of its pool, whatever Galaxy server it came from.
+func (r *ReadThrough) RemoveGalaxyCopies() error {
+	var errs []error
+	for _, kind := range runnercontract.CacheKinds {
+		if !kind.FromGalaxyServer() {
+			continue
+		}
+		// Organization and pool, and the organization alone as before the division by pool.
+		for _, parent := range []string{filepath.Join("*", "*"), "*"} {
+			dirs, err := filepath.Glob(filepath.Join(r.Dir, parent, string(kind)))
+			errs = append(errs, err)
+			for _, dir := range dirs {
+				errs = append(errs, os.RemoveAll(dir))
+			}
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("removing the local copies of collections and roles: %w", err)
+	}
+	return nil
+}
+
 // PrepareJob warms the pool's part of the cache without delaying a claim behind another
 // job's prefetch. The mount remains usable during warm-up because entries are published
 // by verified atomic rename and readers verify the local bytes.
@@ -91,6 +115,9 @@ func (r *ReadThrough) PrepareJob(ctx context.Context, d *runnercontract.CacheDes
 	}
 	subpath := path.Join(d.OrganizationID, d.AgentPoolID)
 	prepared := Preparation{Dir: filepath.Join(r.Dir, filepath.FromSlash(subpath)), Subpath: subpath}
+	if err := r.RemoveGalaxyCopies(); err != nil {
+		return Preparation{}, err
+	}
 	if err := os.MkdirAll(prepared.Dir, 0o755); err != nil { //nolint:gosec // G301: the job reads it through a read-only mount
 		return Preparation{}, fmt.Errorf("creating the pool's cache directory: %w", err)
 	}
@@ -101,7 +128,7 @@ func (r *ReadThrough) PrepareJob(ctx context.Context, d *runnercontract.CacheDes
 	keep := map[string]bool{}
 	defer r.evict(keep)
 	for _, e := range d.Entries {
-		if !e.Kind.Valid() || !validDigest(e.SHA256) {
+		if !e.Kind.Valid() || e.Kind.FromGalaxyServer() || !validDigest(e.SHA256) {
 			continue
 		}
 		file := filepath.Join(prepared.Dir, string(e.Kind), e.SHA256)

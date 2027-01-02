@@ -51,6 +51,9 @@ func (c *Client) UploadCacheEntry(ctx context.Context, p runnercontract.CachePro
 		"organization": {p.OrganizationID}, "promotion": {p.ID}, "name": {p.Entry.Name}, "version": {version},
 		"platform": {p.Entry.Platform}, "source": {urlredact.WithoutCredentials(a.SourceURL)}, "verification": {a.Verification},
 	}
+	if p.Entry.Server != "" {
+		q.Set("server", p.Entry.Server)
+	}
 	u := c.serverURL + "/api/v2/runner/cache/" + url.PathEscape(string(p.Entry.Kind)) + "/" + url.PathEscape(a.SHA256) + "?" + q.Encode()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()

@@ -43,6 +43,10 @@ func (s *fakeSource) Fetch(_ context.Context, org string, kind runnercontract.Ca
 func descriptor(org string, entries ...runnercontract.CacheEntry) *runnercontract.CacheDescriptor {
 	d := &runnercontract.CacheDescriptor{OrganizationID: org, AgentPoolID: poolA}
 	for _, e := range entries {
+		if e.Kind.FromGalaxyServer() {
+			d.GalaxyEntries = append(d.GalaxyEntries, runnercontract.CacheEntryRef{CacheEntry: e})
+			continue
+		}
 		d.Entries = append(d.Entries, runnercontract.CacheEntryRef{CacheEntry: e})
 	}
 	return d
@@ -116,7 +120,7 @@ func TestReadThrough_PlacesOnlyVerifiedEntriesUnderThePool(t *testing.T) {
 	d := descriptor(orgA,
 		runnercontract.CacheEntry{Kind: runnercontract.CacheKindTofu, Name: "tofu", Version: "1.10.0", SHA256: digest(good)},
 		runnercontract.CacheEntry{Kind: runnercontract.CacheKindProvider, Name: "registry.opentofu.org/hashicorp/null", SHA256: digest([]byte("the real provider"))},
-		runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, Name: "ansible.posix", SHA256: digest([]byte("absent"))},
+		runnercontract.CacheEntry{Kind: runnercontract.CacheKindProvider, Name: "ansible.posix", SHA256: digest([]byte("absent"))},
 	)
 	dir, err := rt.Prepare(t.Context(), d)
 	if err != nil {
@@ -136,16 +140,16 @@ func TestReadThrough_PlacesOnlyVerifiedEntriesUnderThePool(t *testing.T) {
 	if len(entries) != 0 {
 		t.Errorf("the refused entry left %d files behind", len(entries))
 	}
-	if _, err := os.Stat(filepath.Join(dir, "collection", digest([]byte("absent")))); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(dir, "provider", digest([]byte("absent")))); !errors.Is(err, os.ErrNotExist) {
 		t.Error("an entry the API does not hold appeared")
 	}
 }
 
 func TestReadThrough_SecondJobFetchesNothing(t *testing.T) {
 	body := []byte("ansible.posix-2.2.2.tar.gz")
-	src := &fakeSource{objects: map[string][]byte{orgA + "/collection/" + digest(body): body}}
+	src := &fakeSource{objects: map[string][]byte{orgA + "/provider/" + digest(body): body}}
 	rt := &ReadThrough{Dir: t.TempDir(), Source: src}
-	d := descriptor(orgA, runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, Name: "ansible.posix", Version: "2.2.2", SHA256: digest(body)})
+	d := descriptor(orgA, runnercontract.CacheEntry{Kind: runnercontract.CacheKindProvider, Name: "ansible.posix", Version: "2.2.2", SHA256: digest(body)})
 	if _, err := rt.Prepare(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}
@@ -241,15 +245,15 @@ func TestReadThrough_BoundsEntriesOfTheCurrentJob(t *testing.T) {
 			var entries []runnercontract.CacheEntry
 			for i, size := range sizes {
 				body := bytes.Repeat([]byte{byte('a' + i)}, size)
-				entry := runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, SHA256: digest(body)}
-				src.objects[orgA+"/collection/"+entry.SHA256] = body
+				entry := runnercontract.CacheEntry{Kind: runnercontract.CacheKindProvider, SHA256: digest(body)}
+				src.objects[orgA+"/provider/"+entry.SHA256] = body
 				entries = append(entries, entry)
 			}
 			dir, err := rt.Prepare(t.Context(), descriptor(orgA, entries...))
 			if err != nil {
 				t.Fatal(err)
 			}
-			files, err := os.ReadDir(filepath.Join(dir, "collection"))
+			files, err := os.ReadDir(filepath.Join(dir, "provider"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -271,16 +275,16 @@ func TestReadThrough_LogsAnEntryOverTheLimit(t *testing.T) {
 	const limit = 123
 	oversized := bytes.Repeat([]byte("x"), limit+1)
 	sum := digest(oversized)
-	src := &fakeSource{objects: map[string][]byte{orgA + "/collection/" + sum: oversized}}
+	src := &fakeSource{objects: map[string][]byte{orgA + "/provider/" + sum: oversized}}
 	var log strings.Builder
 	rt := &ReadThrough{Dir: t.TempDir(), Source: src, Limit: limit, Logf: func(format string, args ...any) {
 		fmt.Fprintf(&log, format, args...)
 	}}
-	prepared, err := rt.PrepareJob(t.Context(), descriptor(orgA, runnercontract.CacheEntry{Kind: runnercontract.CacheKindCollection, SHA256: sum}))
+	prepared, err := rt.PrepareJob(t.Context(), descriptor(orgA, runnercontract.CacheEntry{Kind: runnercontract.CacheKindProvider, SHA256: sum}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := os.ReadDir(filepath.Join(prepared.Dir, "collection"))
+	files, err := os.ReadDir(filepath.Join(prepared.Dir, "provider"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,5 +308,64 @@ func TestReadThrough_PlacedEntriesAreReadOnly(t *testing.T) {
 	}
 	if info.Mode().Perm()&0o222 != 0 {
 		t.Errorf("a placed entry is writable: %v", info.Mode())
+	}
+}
+
+// The local copy holds no collections and roles: what an earlier version left is removed before a job
+// gets the mount, and those of the job's descriptor are not fetched.
+func TestReadThrough_KeepsNoCollectionsAndRoles(t *testing.T) {
+	body := []byte("acme.tools-1.0.0.tar.gz")
+	src := &fakeSource{objects: map[string][]byte{orgA + "/collection/" + digest(body): body, orgA + "/role/" + digest(body): body, orgA + "/git/" + digest(body): body}}
+	rt := &ReadThrough{Dir: t.TempDir(), Source: src}
+	for _, dir := range []string{filepath.Join(orgA, poolA, "collection"), filepath.Join(orgA, poolA, "role"), filepath.Join(orgA, poolB, "role"), filepath.Join(orgA, "collection")} {
+		if err := os.MkdirAll(filepath.Join(rt.Dir, dir), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(rt.Dir, dir, digest(body)), body, 0o400); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry := func(kind runnercontract.CacheKind) runnercontract.CacheEntry {
+		return runnercontract.CacheEntry{Kind: kind, Name: "acme.tools", Version: "1.0.0", SHA256: digest(body), Server: "https://hub.example.test"}
+	}
+	d := descriptor(orgA, entry(runnercontract.CacheKindCollection), entry(runnercontract.CacheKindRole), entry(runnercontract.CacheKindGit))
+	d.Entries = append(d.Entries, d.GalaxyEntries...)
+	if _, err := rt.PrepareJob(t.Context(), d); err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	if err := filepath.WalkDir(rt.Dir, func(path string, e os.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			rel, _ := filepath.Rel(rt.Dir, path)
+			kept = append(kept, rel)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(orgA, poolA, "git", digest(body)); len(kept) != 1 || kept[0] != want {
+		t.Errorf("the local copy holds %v, want only %s", kept, want)
+	}
+}
+
+// A job gets no mount when an earlier copy cannot be removed.
+func TestReadThrough_NoMountWithCollectionsLeft(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root removes files from a read-only directory")
+	}
+	rt := &ReadThrough{Dir: t.TempDir(), Source: &fakeSource{}}
+	dir := filepath.Join(rt.Dir, orgA, poolA, "collection")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "left"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // G302: a directory
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // G302: a directory
+	if prepared, err := rt.PrepareJob(t.Context(), descriptor(orgA)); err == nil {
+		t.Errorf("prepared the mount %s", prepared.Dir)
 	}
 }

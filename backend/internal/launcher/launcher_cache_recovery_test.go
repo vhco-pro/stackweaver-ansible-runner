@@ -57,7 +57,7 @@ func TestLauncherPrefetchExhaustionReachesPlacedExecutor(t *testing.T) {
 						}
 						if next.prefetch {
 							token.Cache = &runnercontract.CacheDescriptor{OrganizationID: org, AgentPoolID: "aaaaaaaa-1111-1111-1111-111111111111", Entries: []runnercontract.CacheEntryRef{{CacheEntry: runnercontract.CacheEntry{
-								Kind: runnercontract.CacheKindCollection, SHA256: hexDigest([]byte("missing collection")),
+								Kind: runnercontract.CacheKindProvider, SHA256: hexDigest([]byte("missing provider")),
 							}}}}
 						}
 						return recoveryResponse(req, http.StatusOK, token)

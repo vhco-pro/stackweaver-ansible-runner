@@ -256,6 +256,9 @@ func New(cfg Config, d driver.Driver) *Launcher {
 	l.verifiers = l.defaultVerifiers
 	if cfg.CacheDir != "" {
 		l.readThrough = &cache.ReadThrough{Dir: cfg.CacheDir, Source: clientSource{c}, Limit: cfg.CacheLimit, Logf: c.logf}
+		if err := l.readThrough.RemoveGalaxyCopies(); err != nil {
+			c.logf("%v; jobs read their cache entries through the API until that succeeds", err)
+		}
 	}
 	return l
 }
